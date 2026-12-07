@@ -1,7 +1,6 @@
 import express from "express";
 import { createCart, deleteCart, getAllCarts, getCartByUserId, updateCart } from "../services";
-import { authMiddleware } from "../middlewares/auth.middleware";
-import { traceRoute } from "../middlewares/request-trace.middleware";
+import { authMiddleware, traceRoute } from "../middlewares";
 
 const cartRouter = express.Router();
 

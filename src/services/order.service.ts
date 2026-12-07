@@ -1,5 +1,4 @@
 import { Request, Response } from "express";
-import { getAuthenticatedUserId } from "../util/common";
 import { dynamoDbClient, CART_ORDERS_TABLE } from "../db/dynamoDB";
 import { GetCommand, PutCommand, ScanCommand, TransactWriteCommand } from "@aws-sdk/lib-dynamodb";
 import orderSchema from "../dto/orderSchema";
@@ -7,7 +6,7 @@ import { CartValidationError, resolveCartProducts } from "./cart.service";
 import logger from "../util/logger";
 
 export const createOrder = async (req: Request, res: Response) => {
-  const userId = getAuthenticatedUserId(req);
+  const userId = req.user?.id;
   const order = orderSchema.safeParse(req.body);
   if (!order.success) {
     return res.status(400).json({ error: order.error.flatten().fieldErrors });
@@ -84,7 +83,7 @@ export const createOrder = async (req: Request, res: Response) => {
 };
 
 export const getOrdersByUserId = async (req: Request, res: Response) => {
-  const userId = getAuthenticatedUserId(req);
+  const userId = req.user?.id;
   if (!userId) {
     return res.status(401).json({ error: "User not authenticated" });
   }
@@ -112,7 +111,7 @@ export const getOrdersByUserId = async (req: Request, res: Response) => {
 };
 
 export const getOrderById = async (req: Request, res: Response) => {
-  const userId = getAuthenticatedUserId(req);
+  const userId = req.user?.id;
   const { orderId } = req.params;
   if (!userId) {
     return res.status(401).json({ error: "User not authenticated" });
@@ -141,7 +140,7 @@ export const getOrderById = async (req: Request, res: Response) => {
 };
 
 export const updateOrderStatus = async (req: Request, res: Response) => {
-  const userId = getAuthenticatedUserId(req);
+  const userId = req.user?.id;
   const { orderId } = req.params;
   const { status } = req.body;
 

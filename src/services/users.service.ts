@@ -5,7 +5,6 @@ import userSchema from "../dto/userSchema";
 import { dynamoDbClient, USERS_TABLE } from "../db/dynamoDB";
 import { PutCommand, QueryCommand, ScanCommand } from "@aws-sdk/lib-dynamodb";
 import bcrypt from "bcryptjs";
-import { getAuthenticatedUserId } from "../util/common";
 import logger from "../util/logger";
 
 type SearchCursor = { sort: Array<string | number | boolean> };
@@ -228,6 +227,7 @@ export const createUser = async (req: Request, res: Response) => {
     const user = {
       id: crypto.randomUUID(),
       ...profile,
+      role: "user",
       passwordHash: await bcrypt.hash(password, 10),
       createdAt: new Date().toISOString(),
     };
@@ -243,6 +243,60 @@ export const createUser = async (req: Request, res: Response) => {
     return res.status(201).json({ user: userWithoutPassword });
   } catch (error) {
     logger.error({ err: error }, "Failed to create user");
+    return res.status(500).json({ error: "Internal server error" });
+  }
+};
+
+export const updateUser = async (req: Request, res: Response) => {
+  const body = userSchema.partial().safeParse(req.body);
+  if (!body.success) {
+    return res.status(400).json({ error: body.error.message });
+  }
+  const { password, ...profileUpdates } = body.data;
+
+  try {
+    const { id } = req.params;
+    const existingUser = await dynamoDbClient.send(
+      new QueryCommand({
+        TableName: USERS_TABLE,
+        KeyConditionExpression: "id = :id",
+        ExpressionAttributeValues: {
+          ":id": id,
+        },
+        Limit: 1,
+      }),
+    );
+
+    if (!existingUser.Items || existingUser.Items.length === 0) {
+      return res.status(404).json({ error: "User not found" });
+    }
+
+    const { passwordHash: _passwordHash, ...userWithoutPassword } = existingUser.Items[0];
+    const updatedUser = {
+      ...existingUser.Items[0],
+      id,
+      ...profileUpdates,
+      updatedAt: new Date().toISOString(),
+    };
+
+    await dynamoDbClient.send(
+      new PutCommand({
+        TableName: USERS_TABLE,
+        Item: updatedUser,
+        ConditionExpression: "attribute_exists(id)", // Ensure the user exists
+      }),
+    );
+    logger.info({ userId: updatedUser.id }, "User updated");
+    return res.status(200).json({
+      user: {
+        ...userWithoutPassword,
+        id,
+        ...profileUpdates,
+        updatedAt: updatedUser.updatedAt,
+      },
+    });
+  } catch (error) {
+    logger.error({ err: error }, "Failed to update user");
     return res.status(500).json({ error: "Internal server error" });
   }
 };
@@ -273,7 +327,7 @@ export const getUserById = async (req: Request, res: Response) => {
 
 export const mySelf = async (req: Request, res: Response) => {
   try {
-    const id = getAuthenticatedUserId(req);
+    const id = req.user?.id;
     const user = await dynamoDbClient.send(
       new QueryCommand({
         TableName: USERS_TABLE,
@@ -291,6 +345,138 @@ export const mySelf = async (req: Request, res: Response) => {
     return res.status(200).json({ user: userWithoutPassword });
   } catch (error) {
     logger.error({ err: error }, "Failed to fetch user");
+    return res.status(500).json({ error: "Internal server error" });
+  }
+};
+
+export const updateUserRole = async (req: Request, res: Response) => {
+  const { id } = req.params;
+  const { role } = req.body;
+
+  if (!role || typeof role !== "string") {
+    return res.status(400).json({ error: "Role is required and must be a string" });
+  }
+
+  try {
+    const existingUser = await dynamoDbClient.send(
+      new QueryCommand({
+        TableName: USERS_TABLE,
+        KeyConditionExpression: "id = :id",
+        ExpressionAttributeValues: {
+          ":id": id,
+        },
+        Limit: 1,
+      }),
+    );
+
+    if (!existingUser.Items || existingUser.Items.length === 0) {
+      return res.status(404).json({ error: "User not found" });
+    }
+
+    const updatedUser = {
+      ...existingUser.Items[0],
+      role,
+      updatedAt: new Date().toISOString(),
+    };
+
+    await dynamoDbClient.send(
+      new PutCommand({
+        TableName: USERS_TABLE,
+        Item: updatedUser,
+        ConditionExpression: "attribute_exists(id)", // Ensure the user exists
+      }),
+    );
+    logger.info({ userId: id }, "User role updated");
+    const { passwordHash, ...userWithoutPassword } = existingUser.Items[0];
+    return res.status(200).json({
+      user: { ...userWithoutPassword, role, updatedAt: updatedUser.updatedAt },
+    });
+  } catch (error) {
+    logger.error({ err: error }, "Failed to update user role");
+    return res.status(500).json({ error: "Internal server error" });
+  }
+};
+
+export const deleteUser = async (req: Request, res: Response) => {
+  const { id } = req.params;
+
+  try {
+    const existingUser = await dynamoDbClient.send(
+      new QueryCommand({
+        TableName: USERS_TABLE,
+        KeyConditionExpression: "id = :id",
+        ExpressionAttributeValues: {
+          ":id": id,
+        },
+        Limit: 1,
+      }),
+    );
+
+    if (!existingUser.Items || existingUser.Items.length === 0) {
+      return res.status(404).json({ error: "User not found" });
+    }
+
+    await dynamoDbClient.send(
+      new PutCommand({
+        TableName: USERS_TABLE,
+        Item: { ...existingUser.Items[0], deletedAt: new Date().toISOString() },
+        ConditionExpression: "attribute_exists(id)", // Ensure the user exists
+      }),
+    );
+    logger.info({ userId: id }, "User deleted");
+    return res.status(200).json({ message: "User deleted successfully" });
+  } catch (error) {
+    logger.error({ err: error }, "Failed to delete user");
+    return res.status(500).json({ error: "Internal server error" });
+  }
+};
+
+export const createSuperAdminUser = async (_req: Request, res: Response) => {
+  try {
+    const superAdminEmail = process.env.SUPER_ADMIN_EMAIL;
+    const superAdminPassword = process.env.SUPER_ADMIN_PASSWORD;
+
+    if (!superAdminEmail || !superAdminPassword) {
+      logger.error({ event: "user.superadmin.error", reason: "missing_credentials" }, "Super admin is not configured");
+      return res.status(500).json({ error: "Super admin is not configured" });
+    }
+
+    const existingUser = await dynamoDbClient.send(
+      new QueryCommand({
+        TableName: USERS_TABLE,
+        IndexName: "email-index",
+        KeyConditionExpression: "email = :email",
+        ExpressionAttributeValues: {
+          ":email": superAdminEmail,
+        },
+        Limit: 1,
+      }),
+    );
+
+    if (existingUser.Items && existingUser.Items.length > 0) {
+      return res.status(200).json({ message: "Super admin user already exists" });
+    }
+
+    const user = {
+      id: crypto.randomUUID(),
+      email: superAdminEmail,
+      role: "superadmin",
+      passwordHash: await bcrypt.hash(superAdminPassword, 10),
+      createdAt: new Date().toISOString(),
+    };
+
+    await dynamoDbClient.send(
+      new PutCommand({
+        TableName: USERS_TABLE,
+        Item: user,
+        ConditionExpression: "attribute_not_exists(id)",
+      }),
+    );
+
+    logger.info({ userId: user.id }, "Super admin user created");
+    return res.status(201).json({ message: "Super admin user created" });
+  } catch (error) {
+    logger.error({ err: error }, "Failed to create super admin user");
     return res.status(500).json({ error: "Internal server error" });
   }
 };

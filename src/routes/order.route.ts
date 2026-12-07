@@ -1,6 +1,6 @@
 import express from "express";
 import { createOrder, getAllOrders, getOrderById, getOrdersByUserId, updateOrderStatus } from "../services";
-import { authMiddleware } from "../middlewares/auth.middleware";
+import { authMiddleware } from "../middlewares";
 import { traceRoute } from "../middlewares/request-trace.middleware";
 
 const orderRouter = express.Router();

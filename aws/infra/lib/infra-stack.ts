@@ -23,7 +23,6 @@ export class InfraStack extends cdk.Stack {
     const usersTable = createUsersTable(this);
     const productsTable = createProductsTable(this);
     const cartOrderTable = createCartOrderTable(this);
-
     const usersIndexerLogGroup = new logs.LogGroup(this, "UsersIndexerLogGroup", {
       logGroupName: "/ecommerce/index-users",
       retention: logs.RetentionDays.ONE_MONTH,

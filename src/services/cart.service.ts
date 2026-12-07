@@ -2,7 +2,6 @@ import type { Request, Response } from "express";
 import cartSchema from "../dto/cartSchema";
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand, ScanCommand } from "@aws-sdk/lib-dynamodb";
 import { PRODUCTS_TABLE, CART_ORDERS_TABLE, dynamoDbClient } from "../db/dynamoDB";
-import { getAuthenticatedUserId } from "../util/common";
 import logger from "../util/logger";
 
 export class CartValidationError extends Error {
@@ -132,7 +131,7 @@ export const createCart = async (req: Request, res: Response) => {
     return res.status(400).json({ error: parsedBody.error.message });
   }
   const { products } = parsedBody.data;
-  const userId = getAuthenticatedUserId(req);
+  const userId = req.user?.id;
 
   if (!userId) {
     return res.status(401).json({ error: "User not authenticated" });
@@ -178,7 +177,7 @@ export const createCart = async (req: Request, res: Response) => {
 };
 
 export const getCartByUserId = async (req: Request, res: Response) => {
-  const userId = getAuthenticatedUserId(req);
+  const userId = req.user?.id;
   if (!userId) {
     return res.status(401).json({ error: "User not authenticated" });
   }
@@ -231,7 +230,7 @@ export const updateCart = async (req: Request, res: Response) => {
     return res.status(400).json({ error: parsedBody.error.flatten().fieldErrors });
   }
   const { products } = parsedBody.data;
-  const userId = getAuthenticatedUserId(req);
+  const userId = req.user?.id;
 
   if (!userId) {
     return res.status(401).json({ error: "User not authenticated" });
@@ -276,7 +275,7 @@ export const updateCart = async (req: Request, res: Response) => {
 };
 
 export const deleteCart = async (req: Request, res: Response) => {
-  const userId = getAuthenticatedUserId(req);
+  const userId = req.user?.id;
 
   if (!userId) {
     return res.status(401).json({ error: "User not authenticated" });

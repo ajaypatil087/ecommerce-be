@@ -8,6 +8,12 @@ import logger from "../util/logger";
 
 export const authService = async (req: Request, res: Response) => {
   try {
+    const jwtSecret = process.env.JWT_SECRET;
+    if (!jwtSecret) {
+      logger.error({ event: "auth.error", reason: "missing_jwt_secret" }, "Authentication is not configured");
+      return res.status(500).json({ error: "Authentication is not configured" });
+    }
+
     const body = authSchema.safeParse(req.body);
     if (!body.success) {
       return res.status(400).json({ error: body.error.flatten().fieldErrors });
@@ -39,7 +45,10 @@ export const authService = async (req: Request, res: Response) => {
 
     // If authentication is successful, return the user data (excluding the password hash)
     const { passwordHash, ...userWithoutPassword } = user;
-    const token = jwt.sign({ id: user.id, email: user.email }, process.env.JWT_SECRET || "default_secret", { expiresIn: "7d" });
+    const role = user.role || "user";
+    const token = jwt.sign({ id: user.id, email: user.email, role }, jwtSecret, {
+      expiresIn: "7d",
+    });
     return res.status(200).json({ user: userWithoutPassword, token });
   } catch (error) {
     logger.error({ err: error }, "Authentication service failed");

@@ -1,10 +1,16 @@
 import type { RequestHandler } from "express";
 import jwt from "jsonwebtoken";
 
+interface User {
+  id: string;
+  role: "superadmin" | "user";
+  email: string;
+}
+
 declare global {
   namespace Express {
     interface Request {
-      user?: string | jwt.JwtPayload;
+      user?: User;
     }
   }
 }
@@ -26,7 +32,7 @@ export const authMiddleware: RequestHandler = (req, res, next) => {
   }
 
   try {
-    req.user = jwt.verify(token, secret);
+    req.user = jwt.verify(token, secret) as User;
     req.log.info({ event: "auth.succeeded" }, "Authentication succeeded");
     next();
   } catch {
